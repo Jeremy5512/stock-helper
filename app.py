@@ -774,7 +774,7 @@ def render_suitability(d, R, M, hist):
 
 
 # ---------- 學術模型：Piotroski F-Score、Altman Z-Score（僅美股）----------
-def _g(r, k):
+def _gv(r, k):
     return None if k not in r.index or pd.isna(r[k]) else float(r[k])
 
 
@@ -786,21 +786,21 @@ def f_score(A):
     if A is None or len(A) < 2:
         return None
     c, p = A.iloc[-1], A.iloc[-2]
-    roa_c, roa_p = _ratio(_g(c, "ni"), _g(c, "ta")), _ratio(_g(p, "ni"), _g(p, "ta"))
-    cfo, ni = _g(c, "cfo"), _g(c, "ni")
+    roa_c, roa_p = _ratio(_gv(c, "ni"), _gv(c, "ta")), _ratio(_gv(p, "ni"), _gv(p, "ta"))
+    cfo, ni = _gv(c, "cfo"), _gv(c, "ni")
 
     def lev(r):
-        ta = _g(r, "ta")
+        ta = _gv(r, "ta")
         if ta is None:
             return None
-        d_ = _g(r, "ltd")
+        d_ = _gv(r, "ltd")
         return (d_ or 0.0) / ta
 
     lc, lp = lev(c), lev(p)
-    cr_c, cr_p = _ratio(_g(c, "ca"), _g(c, "cl")), _ratio(_g(p, "ca"), _g(p, "cl"))
-    sh_c, sh_p = _g(c, "sh"), _g(p, "sh")
-    gm_c, gm_p = _ratio(_g(c, "gp"), _g(c, "rev")), _ratio(_g(p, "gp"), _g(p, "rev"))
-    at_c, at_p = _ratio(_g(c, "rev"), _g(c, "ta")), _ratio(_g(p, "rev"), _g(p, "ta"))
+    cr_c, cr_p = _ratio(_gv(c, "ca"), _gv(c, "cl")), _ratio(_gv(p, "ca"), _gv(p, "cl"))
+    sh_c, sh_p = _gv(c, "sh"), _gv(p, "sh")
+    gm_c, gm_p = _ratio(_gv(c, "gp"), _gv(c, "rev")), _ratio(_gv(p, "gp"), _gv(p, "rev"))
+    at_c, at_p = _ratio(_gv(c, "rev"), _gv(c, "ta")), _ratio(_gv(p, "rev"), _gv(p, "ta"))
 
     def gt(a, b):
         return None if a is None or b is None else bool(a > b)
@@ -823,8 +823,8 @@ def altman(A, d):
     if A is None or len(A) < 1:
         return None
     c = A.iloc[-1]
-    ta, tl, ca, cl = _g(c, "ta"), _g(c, "tl"), _g(c, "ca"), _g(c, "cl")
-    re_, ebit, eq, rev = _g(c, "re"), _g(c, "ebit"), _g(c, "eq"), _g(c, "rev")
+    ta, tl, ca, cl = _gv(c, "ta"), _gv(c, "tl"), _gv(c, "ca"), _gv(c, "cl")
+    re_, ebit, eq, rev = _gv(c, "re"), _gv(c, "ebit"), _gv(c, "eq"), _gv(c, "rev")
     if None in (ta, tl, ca, cl, re_, ebit, eq) or ta == 0 or tl == 0:
         return None
     x1, x2, x3, x4 = (ca - cl) / ta, re_ / ta, ebit / ta, eq / tl
