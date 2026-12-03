@@ -197,13 +197,26 @@ def load_us(sym):
         trend = trend.reset_index(drop=True)
     except Exception:
         pass
+    ann = {}
+    try:
+        ia, ba, ca_ = t.income_stmt, t.balance_sheet, t.cashflow
+        ann = dict(
+            ni=row(ia, ["Net Income Common Stockholders", "Net Income"]), rev=row(ia, ["Total Revenue"]),
+            gp=row(ia, ["Gross Profit"]), ebit=row(ia, ["EBIT", "Operating Income"]),
+            ta=row(ba, ["Total Assets"]), ca=row(ba, ["Current Assets"]), cl=row(ba, ["Current Liabilities"]),
+            ltd=row(ba, ["Long Term Debt", "Long Term Debt And Capital Lease Obligation", "Total Debt"]),
+            sh=row(ba, ["Ordinary Shares Number", "Share Issued"]), re=row(ba, ["Retained Earnings"]),
+            tl=row(ba, ["Total Liabilities Net Minority Interest", "Total Liabilities"]),
+            eq=row(ba, ["Stockholders Equity", "Common Stock Equity"]), cfo=row(ca_, ["Operating Cash Flow"]))
+    except Exception:
+        pass
     eps_t = ttm(eps)
     ni_t = ttm(ni)
     if eps_t is None and ni_t and shares:
         eps_t = ni_t / shares
 
     return dict(
-        name=info.get("shortName", sym), cur="美元", ud=1e9, ul="十億美元", mk="us", trend=trend, tfreq="年",
+        name=info.get("shortName", sym), cur="美元", ud=1e9, ul="十億美元", mk="us", trend=trend, tfreq="年", ann=ann, sector=info.get("sector"), mcap=info.get("marketCap"),
         price=price, hist=hist, eps=eps_t, bv=(equity / shares) if equity and shares else None, div=div,
         rev=rev_t, prev=prev, gp=ttm(gp), ni=ni_t,
         eq=equity, ta=bsl(["Total Assets"]),
@@ -716,8 +729,11 @@ def render_suitability(d, R, M, hist):
         ck.append(("caution", "歷史資料不足", "無法判斷獲利是否穩定，結論的可信度較低。"))
 
     dr = R.get("dr")
-    if dr is not None and dr > 0.85:
-        ck.append(("caution", "可能是金融類公司", "負債比極高，銀行、保險、券商等應改看逾放比、資本適足率等專屬指標。"))
+    sec = d.get("sector")
+    if sec == "Financial Services":
+        ck.append(("caution", "金融類公司", "資料來源標示為金融服務業，銀行、保險、券商等應改看逾放比、資本適足率等專屬指標。"))
+    elif sec is None and dr is not None and dr > 0.85:
+        ck.append(("caution", "可能是金融類公司", "負債比極高（以此推測，未必正確），銀行、保險、券商等應改看專屬指標。"))
     else:
         ck.append(("ok", "一般產業指標適用", "資產負債結構正常，11 項通用指標大致適用。"))
 
@@ -752,8 +768,119 @@ def render_suitability(d, R, M, hist):
         adv.append("景氣循環股要看產業景氣位置與股價淨值比，不要只看本益比。")
     if any(c[1] == "可能是金融類公司" for c in ck):
         adv.append("金融業請以產業專屬指標為主。")
+    adv.append("註：這張卡的門檻多為自訂的經驗值，並非權威標準；較有學術出處的檢查請看下方「財務體質檢查」。")
     adv.append("基本面適合評估公司長期價值，短期股價仍會受消息與資金面影響。")
     suit_card(verdict, color, head, ck, " ".join(adv))
+
+
+# ---------- 學術模型：Piotroski F-Score、Altman Z-Score（僅美股）----------
+def _g(r, k):
+    return None if k not in r.index or pd.isna(r[k]) else float(r[k])
+
+
+def _ratio(a, b):
+    return None if a is None or b in (None, 0) else a / b
+
+
+def f_score(A):
+    if A is None or len(A) < 2:
+        return None
+    c, p = A.iloc[-1], A.iloc[-2]
+    roa_c, roa_p = _ratio(_g(c, "ni"), _g(c, "ta")), _ratio(_g(p, "ni"), _g(p, "ta"))
+    cfo, ni = _g(c, "cfo"), _g(c, "ni")
+
+    def lev(r):
+        ta = _g(r, "ta")
+        if ta is None:
+            return None
+        d_ = _g(r, "ltd")
+        return (d_ or 0.0) / ta
+
+    lc, lp = lev(c), lev(p)
+    cr_c, cr_p = _ratio(_g(c, "ca"), _g(c, "cl")), _ratio(_g(p, "ca"), _g(p, "cl"))
+    sh_c, sh_p = _g(c, "sh"), _g(p, "sh")
+    gm_c, gm_p = _ratio(_g(c, "gp"), _g(c, "rev")), _ratio(_g(p, "gp"), _g(p, "rev"))
+    at_c, at_p = _ratio(_g(c, "rev"), _g(c, "ta")), _ratio(_g(p, "rev"), _g(p, "ta"))
+
+    def gt(a, b):
+        return None if a is None or b is None else bool(a > b)
+
+    items = [
+        ("本期淨利為正（ROA > 0）", None if roa_c is None else bool(roa_c > 0)),
+        ("營業現金流為正", None if cfo is None else bool(cfo > 0)),
+        ("ROA 比前一年提高", gt(roa_c, roa_p)),
+        ("營業現金流大於淨利（獲利品質）", gt(cfo, ni)),
+        ("長期負債佔資產比下降", None if lc is None or lp is None else bool(lc < lp or (lc == 0 and lp == 0))),
+        ("流動比率比前一年提高", gt(cr_c, cr_p)),
+        ("沒有增發新股", None if sh_c is None or sh_p is None else bool(sh_c <= sh_p * 1.001)),
+        ("毛利率比前一年提高", gt(gm_c, gm_p)),
+        ("資產週轉率比前一年提高", gt(at_c, at_p)),
+    ]
+    return items
+
+
+def altman(A, d):
+    if A is None or len(A) < 1:
+        return None
+    c = A.iloc[-1]
+    ta, tl, ca, cl = _g(c, "ta"), _g(c, "tl"), _g(c, "ca"), _g(c, "cl")
+    re_, ebit, eq, rev = _g(c, "re"), _g(c, "ebit"), _g(c, "eq"), _g(c, "rev")
+    if None in (ta, tl, ca, cl, re_, ebit, eq) or ta == 0 or tl == 0:
+        return None
+    x1, x2, x3, x4 = (ca - cl) / ta, re_ / ta, ebit / ta, eq / tl
+    z2 = 6.56 * x1 + 3.26 * x2 + 6.72 * x3 + 1.05 * x4
+    z = None
+    mc = d.get("mcap")
+    if mc and rev is not None:
+        z = 1.2 * x1 + 1.4 * x2 + 3.3 * x3 + 0.6 * (mc / tl) + 1.0 * (rev / ta)
+    return dict(z2=z2, z=z)
+
+
+def render_scores(d):
+    st.markdown('<h3 class="s">▌財務體質檢查（學術模型）</h3>', unsafe_allow_html=True)
+    if d["mk"] != "us":
+        st.caption("F-Score 與 Altman Z-Score 目前僅支援美股。")
+        return
+    A = pd.DataFrame(d.get("ann") or {}).sort_index()
+    items = f_score(A)
+    if not items:
+        st.caption("年度財報資料不足，無法計算。")
+        return
+    got = [x for _, x in items if x is not None]
+    n, s_ = len(got), sum(got)
+    if n == 9:
+        lvl = "good" if s_ >= 8 else "bad" if s_ <= 2 else "ok"
+        word = "強" if s_ >= 8 else "弱" if s_ <= 2 else "中性"
+    else:
+        lvl = "good" if n and s_ / n >= .85 else "bad" if n and s_ / n <= .25 else "ok"
+        word = "資料不全"
+    ic = {True: "✅", False: "❌", None: "➖"}
+    rows = "".join(f'<div class="e" style="margin:5px 0">{ic[x]} {t_}</div>' for t_, x in items)
+    c1, c2 = st.columns(2)
+    c1.markdown(f'<div class="card" style="--c:{COL[lvl]};min-height:0"><div class="h"><span>Piotroski F-Score</span><span class="tag">{word}</span></div>'
+                f'<div class="v">{s_} / {n if n < 9 else 9}</div>{rows}'
+                f'<div class="e" style="margin-top:6px">8 到 9 分視為強、0 到 2 分視為弱（皮氏原始標準）。</div></div>', unsafe_allow_html=True)
+
+    sector = d.get("sector")
+    az = None if sector == "Financial Services" else altman(A, d)
+    zone2 = lambda z: ("good", "安全區") if z > 2.6 else ("bad", "危險區") if z < 1.1 else ("ok", "灰色地帶")
+    zone1 = lambda z: ("good", "安全區") if z > 2.99 else ("bad", "危險區") if z < 1.81 else ("ok", "灰色地帶")
+    if sector == "Financial Services":
+        body, color, tag = '<div class="e">資料來源標示此公司屬金融服務業，Altman 模型不適用銀行、保險等金融業。</div>', COL[None], "不適用"
+    elif not az:
+        body, color, tag = '<div class="e">缺少計算所需的資料（保留盈餘、息前稅前盈餘等）。</div>', COL[None], "資料不足"
+    else:
+        l2, w2 = zone2(az["z2"])
+        body = (f'<div class="v">{az["z2"]:.2f}</div><div class="e">Z″（非製造業版）：{w2}　（> 2.6 安全，< 1.1 危險）</div>')
+        color, tag = COL[l2], w2
+        if az["z"] is not None:
+            l1, w1 = zone1(az["z"])
+            body += (f'<div class="e" style="margin-top:8px"><b style="color:#d6e4f5">Z 原版（含市值）：{az["z"]:.2f}</b>　{w1}　'
+                     f'（> 2.99 安全，< 1.81 危險）</div><div class="e">原版是針對製造業設計，科技、服務業請以 Z″ 為主。</div>')
+    c2.markdown(f'<div class="card" style="--c:{color};min-height:0"><div class="h"><span>Altman Z-Score（破產風險）</span><span class="tag">{tag}</span></div>{body}</div>',
+                unsafe_allow_html=True)
+    st.markdown('<div class="lp"><b>這兩個是有學術出處的檢查清單，不是買賣訊號。</b>F-Score 來自 Piotroski 的研究，Altman Z 來自 Altman 1968 年的破產預測模型；'
+                '兩者都是用美國公司資料建立，這裡用年度財報簡化計算（例如 ROA 以期末資產計），數字可能與其他網站略有差異。</div>', unsafe_allow_html=True)
 
 
 # ---------- ETF 模式 ----------
@@ -1011,6 +1138,7 @@ if sym:
             col.markdown(f'<div class="card" style="--c:{COL[level]}"><div class="h"><span>{name}</span><span class="tag">{LBL[level]}</span></div>'
                          f'<div class="v">{val}</div><div class="e">{expl}</div></div>', unsafe_allow_html=True)
 
+    render_scores(d)
     render_trend(d)
 
     st.markdown('<h3 class="s">▌學習重點</h3>', unsafe_allow_html=True)
