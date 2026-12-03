@@ -675,6 +675,87 @@ def render_compare(d1, s1, d2, s2):
     st.markdown(f'<div class="lp">{re.sub(r"[*][*](.+?)[*][*]", lambda m: "<b>" + m.group(1) + "</b>", tip)}</div>', unsafe_allow_html=True)
 
 
+def suit_card(verdict, color, headline, items, advice):
+    ic = {"ok": "✅", "caution": "⚠️", "bad": "❌"}
+    rows = "".join(f'<div class="e" style="margin:7px 0">{ic[s_]} <b style="color:#d6e4f5">{t_}</b>　{r_}</div>' for s_, t_, r_ in items)
+    st.markdown(f'<div class="card" style="--c:{color};min-height:0"><div class="h"><span>🧭 適不適合用基本面分析？</span>'
+                f'<span class="tag">{verdict}</span></div><div class="v" style="font-size:1.25rem">{headline}</div>{rows}'
+                f'<div class="e" style="margin-top:8px;color:#9fb3d1">{advice}</div></div>', unsafe_allow_html=True)
+
+
+def render_suitability(d, R, M, hist):
+    ck = []
+    ni, eps, tr = d.get("ni"), d.get("eps"), d.get("trend")
+    unit = "季" if d.get("tfreq") == "季" else "年"
+
+    if ni is not None and eps is not None and ni > 0 and eps > 0:
+        ck.append(("ok", "目前有獲利", "近四季淨利為正，本益比、ROE 等指標才有意義。"))
+    else:
+        ck.append(("bad", "目前沒有獲利", "虧損中的公司，本益比與 ROE 會失去意義。"))
+
+    if tr is not None and len(tr) >= 3 and tr["ni"].notna().sum() >= 3:
+        pos = float((tr["ni"].dropna() > 0).mean())
+        n_ = int(tr["ni"].notna().sum())
+        if pos >= 0.9:
+            ck.append(("ok", "獲利穩定", f"近 {n_} {unit}幾乎都賺錢，財報有參考價值。"))
+        elif pos >= 0.6:
+            ck.append(("caution", "獲利時好時壞", f"近 {n_} {unit}中有 {int(round((1 - pos) * n_))} {unit}虧損，要確認是一時還是長期問題。"))
+        else:
+            ck.append(("bad", "長期獲利不穩", f"近 {n_} {unit}中多數時間虧損，用獲利評價很容易失準。"))
+
+        e = tr["eps"].dropna()
+        if len(e) >= 4 and e.mean() > 0:
+            cv = float(e.std() / abs(e.mean()))
+            if cv < 0.35:
+                ck.append(("ok", "獲利起伏小", "EPS 變動不大，容易用歷史數字推估未來。"))
+            elif cv < 0.8:
+                ck.append(("caution", "獲利有起伏", "EPS 波動中等，單看一期數字要小心。"))
+            else:
+                ck.append(("bad", "獲利大起大落", "常見於景氣循環股，在高峰時本益比看起來最便宜，反而最危險。"))
+    else:
+        ck.append(("caution", "歷史資料不足", "無法判斷獲利是否穩定，結論的可信度較低。"))
+
+    dr = R.get("dr")
+    if dr is not None and dr > 0.85:
+        ck.append(("caution", "可能是金融類公司", "負債比極高，銀行、保險、券商等應改看逾放比、資本適足率等專屬指標。"))
+    else:
+        ck.append(("ok", "一般產業指標適用", "資產負債結構正常，11 項通用指標大致適用。"))
+
+    miss = sum(1 for m in M if m[2] is None)
+    if miss <= 1:
+        ck.append(("ok", "資料完整", "主要指標都算得出來。"))
+    elif miss <= 3:
+        ck.append(("caution", "部分資料缺漏", f"有 {miss} 項指標缺資料，評分僅供參考。"))
+    else:
+        ck.append(("bad", "資料嚴重不足", f"有 {miss} 項指標缺資料，不建議依此下結論。"))
+
+    k = risk_stats(hist)
+    if k and k["vol"] > 0.6:
+        ck.append(("caution", "股價波動極大", f"年化波動度約 {k['vol']*100:.0f}%，短期漲跌常由題材與消息主導，基本面較難解釋。"))
+
+    q = R.get("q")
+    if q is not None and ni and ni > 0 and q < 0.5:
+        ck.append(("caution", "獲利與現金流落差大", "可能含一次性收益，建議使用上方「扣除一次性損益」重算。"))
+
+    bad = sum(1 for c in ck if c[0] == "bad")
+    cau = sum(1 for c in ck if c[0] == "caution")
+    if bad:
+        verdict, color, head = "不太適合", "#FF5C7A", "不建議只靠基本面判斷這檔"
+    elif cau >= 2:
+        verdict, color, head = "部分適合", "#FFC857", "可以用，但要搭配其他方法"
+    else:
+        verdict, color, head = "適合", "#00E5A0", "這檔很適合用基本面分析"
+    adv = []
+    if ck[0][0] == "bad":
+        adv.append("虧損公司可改看營收成長、營業現金流與帳上現金能撐多久。")
+    if any(c[1] == "獲利大起大落" for c in ck):
+        adv.append("景氣循環股要看產業景氣位置與股價淨值比，不要只看本益比。")
+    if any(c[1] == "可能是金融類公司" for c in ck):
+        adv.append("金融業請以產業專屬指標為主。")
+    adv.append("基本面適合評估公司長期價值，短期股價仍會受消息與資金面影響。")
+    suit_card(verdict, color, head, ck, " ".join(adv))
+
+
 # ---------- ETF 模式 ----------
 def is_tw_etf(sym):
     return bool(re.fullmatch(r"00\d{2,4}[A-Z]?", sym))
@@ -803,6 +884,9 @@ def render_etf(e, sym, is_tw):
         f'<div><span>近 5 年（價格）</span>{rt(ret(1826))}</div><div><span>資料天數</span><b>{len(hist)}</b></div></div>',
         unsafe_allow_html=True)
 
+    suit_card("不適用", "#FFC857", "ETF 不適合用個股的基本面指標",
+              [("caution", "沒有單一公司財報", "ETF 是一籃子股票，本益比、ROE 這類個股指標不能直接套用。")],
+              "改看：費用率、追蹤標的與誤差、前十大持股與集中度、基金規模與成交量、含息總報酬。")
     render_chart(hist, UP, DN)
     render_risk(hist, UP, DN)
 
@@ -908,6 +992,7 @@ if sym:
     st.markdown(f'<div class="kp"><div><span>本益比</span><b>{pe_t}</b></div><div><span>現金殖利率</span><b>{yl_t}</b></div>'
                 f'<div><span>52 週最高</span><b>{hi}</b></div><div><span>52 週最低</span><b>{lo}</b></div></div>', unsafe_allow_html=True)
 
+    render_suitability(d, R, M, hist)
     render_chart(hist, UP, DN)
     render_risk(hist, UP, DN)
 
