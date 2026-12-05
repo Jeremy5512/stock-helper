@@ -362,10 +362,6 @@ adj_in = 0.0
 if sym:
     with st.expander("進階：扣除一次性損益"):
         adj_in = st.number_input("金額單位同下方財報（台股：億元，美股：十億美元）", value=0.0, step=1.0)
-sym2 = ""
-if sym:
-    with st.expander("⚖️ 比較第二檔股票（選填）"):
-        sym2 = st.text_input("第二檔代號", key="sym2", placeholder="例如 2454 或 NVDA").strip().upper()
 
 
 def site_links(sym, is_tw):
@@ -1014,43 +1010,47 @@ def render_etf(e, sym, is_tw):
     suit_card("不適用", "#FFC857", "ETF 不適合用個股的基本面指標",
               [("caution", "沒有單一公司財報", "ETF 是一籃子股票，本益比、ROE 這類個股指標不能直接套用。")],
               "改看：費用率、追蹤標的與誤差、前十大持股與集中度、基金規模與成交量、含息總報酬。")
-    render_chart(hist, UP, DN)
-    render_risk(hist, UP, DN)
-
     top, sect = e.get("top") or [], e.get("sect") or {}
-    if top:
-        st.markdown('<h3 class="s">▌前十大持股</h3>', unsafe_allow_html=True)
-        pcts = [(p * 100 if p <= 1 else p) for _, _, p in top]
-        mx = max(pcts) or 1
-        rows = "".join(f'<div style="margin:7px 0"><div style="display:flex;justify-content:space-between;font-size:.85rem;color:#d6e4f5">'
-                       f'<span>{s_}　<span style="color:#7f93b2">{n_[:26]}</span></span><b>{p_:.1f}%</b></div>'
-                       f'<div style="height:5px;background:#1b2c47;border-radius:3px"><div style="height:5px;width:{p_/mx*100:.0f}%;background:#00E5FF;border-radius:3px"></div></div></div>'
-                       for (s_, n_, _), p_ in zip(top, pcts))
-        st.markdown(f'<div class="card" style="--c:#00E5FF">{rows}<div class="e">前十大合計約 {sum(pcts):.1f}%</div></div>', unsafe_allow_html=True)
-    if sect:
-        st.markdown('<h3 class="s">▌產業分布</h3>', unsafe_allow_html=True)
-        items = sorted(sect.items(), key=lambda kv: -kv[1])[:6]
-        rows = "".join(f'<div style="margin:7px 0"><div style="display:flex;justify-content:space-between;font-size:.85rem;color:#d6e4f5">'
-                       f'<span>{k_.replace("_", " ").title()}</span><b>{v_*100 if v_ <= 1 else v_:.1f}%</b></div>'
-                       f'<div style="height:5px;background:#1b2c47;border-radius:3px"><div style="height:5px;width:{min(v_*100 if v_ <= 1 else v_, 100):.0f}%;background:#7C4DFF;border-radius:3px"></div></div></div>'
-                       for k_, v_ in items)
-        st.markdown(f'<div class="card" style="--c:#7C4DFF">{rows}</div>', unsafe_allow_html=True)
-    if not top:
-        st.info("這檔的持股、費用率等資料這裡抓不到，請到左側「查證資料來源」的網站或投信官網查看。")
+    t1, t2, t3, t4 = st.tabs(["📈 走勢", "🧺 持股", "⚠️ 風險", "💡 學習"])
+    with t1:
+        render_chart(hist, UP, DN)
+    with t3:
+        render_risk(hist, UP, DN)
+    with t2:
+        if top:
+            st.markdown('<h3 class="s">▌前十大持股</h3>', unsafe_allow_html=True)
+            pcts = [(p * 100 if p <= 1 else p) for _, _, p in top]
+            mx = max(pcts) or 1
+            rows = "".join(f'<div style="margin:7px 0"><div style="display:flex;justify-content:space-between;font-size:.85rem;color:#d6e4f5">'
+                           f'<span>{s_}　<span style="color:#7f93b2">{n_[:26]}</span></span><b>{p_:.1f}%</b></div>'
+                           f'<div style="height:5px;background:#1b2c47;border-radius:3px"><div style="height:5px;width:{p_/mx*100:.0f}%;background:#00E5FF;border-radius:3px"></div></div></div>'
+                           for (s_, n_, _), p_ in zip(top, pcts))
+            st.markdown(f'<div class="card" style="--c:#00E5FF">{rows}<div class="e">前十大合計約 {sum(pcts):.1f}%</div></div>', unsafe_allow_html=True)
+        if sect:
+            st.markdown('<h3 class="s">▌產業分布</h3>', unsafe_allow_html=True)
+            items = sorted(sect.items(), key=lambda kv: -kv[1])[:6]
+            rows = "".join(f'<div style="margin:7px 0"><div style="display:flex;justify-content:space-between;font-size:.85rem;color:#d6e4f5">'
+                           f'<span>{k_.replace("_", " ").title()}</span><b>{v_*100 if v_ <= 1 else v_:.1f}%</b></div>'
+                           f'<div style="height:5px;background:#1b2c47;border-radius:3px"><div style="height:5px;width:{min(v_*100 if v_ <= 1 else v_, 100):.0f}%;background:#7C4DFF;border-radius:3px"></div></div></div>'
+                           for k_, v_ in items)
+            st.markdown(f'<div class="card" style="--c:#7C4DFF">{rows}</div>', unsafe_allow_html=True)
+        if not top:
+            st.info("這檔的持股、費用率等資料這裡抓不到，請到左側「查證資料來源」的網站或投信官網查看。")
 
-    st.markdown('<h3 class="s">▌學習重點</h3>', unsafe_allow_html=True)
-    tips = ["**ETF 是一籃子股票。** 買一檔就等於同時持有很多公司，風險比單押一家分散，所以新手常從 ETF 開始；但它沒有「公司財報」，不能用本益比、ROE 這類個股指標去評分。"]
-    if er is not None:
-        tips.append(f"**費用率 {er:.2f}%。** 這是每年固定被扣的成本，長期複利下差距很大；同類型 ETF 通常費用率越低越有利。" if er <= 0.5
-                    else f"**費用率 {er:.2f}% 偏高。** 長期持有會明顯侵蝕報酬，建議和同類型 ETF 比較。")
-    if top:
-        tot = sum((p * 100 if p <= 1 else p) for _, _, p in top)
-        tips.append(f"**前十大持股佔約 {tot:.0f}%。** " + ("集中度偏高，少數公司的漲跌會明顯影響整檔 ETF。" if tot > 50 else "集中度不算高，分散程度較好。"))
-    if yl is not None:
-        tips.append(f"**殖利率約 {yl*100:.2f}%。** 高配息不等於高報酬，配息會讓價格相應下調，要看「含息總報酬」。")
-    tips.append("**上面的報酬只算價格漲跌，沒有含配息。** 過去績效不代表未來，也要留意追蹤的指數、規模與成交量（流動性）。")
-    for t in tips:
-        st.markdown(f'<div class="lp">{re.sub(r"[*][*](.+?)[*][*]", lambda m: "<b>" + m.group(1) + "</b>", t)}</div>', unsafe_allow_html=True)
+    with t4:
+        st.markdown('<h3 class="s">▌學習重點</h3>', unsafe_allow_html=True)
+        tips = ["**ETF 是一籃子股票。** 買一檔就等於同時持有很多公司，風險比單押一家分散，所以新手常從 ETF 開始；但它沒有「公司財報」，不能用本益比、ROE 這類個股指標去評分。"]
+        if er is not None:
+            tips.append(f"**費用率 {er:.2f}%。** 這是每年固定被扣的成本，長期複利下差距很大；同類型 ETF 通常費用率越低越有利。" if er <= 0.5
+                        else f"**費用率 {er:.2f}% 偏高。** 長期持有會明顯侵蝕報酬，建議和同類型 ETF 比較。")
+        if top:
+            tot = sum((p * 100 if p <= 1 else p) for _, _, p in top)
+            tips.append(f"**前十大持股佔約 {tot:.0f}%。** " + ("集中度偏高，少數公司的漲跌會明顯影響整檔 ETF。" if tot > 50 else "集中度不算高，分散程度較好。"))
+        if yl is not None:
+            tips.append(f"**殖利率約 {yl*100:.2f}%。** 高配息不等於高報酬，配息會讓價格相應下調，要看「含息總報酬」。")
+        tips.append("**上面的報酬只算價格漲跌，沒有含配息。** 過去績效不代表未來，也要留意追蹤的指數、規模與成交量（流動性）。")
+        for t in tips:
+            st.markdown(f'<div class="lp">{re.sub(r"[*][*](.+?)[*][*]", lambda m: "<b>" + m.group(1) + "</b>", t)}</div>', unsafe_allow_html=True)
 
     lines = ["**本程式抓到的數字**", "", f"- 股價：{price:,.2f} {e['cur']}",
              f"- 殖利率：{'—' if yl is None else f'{yl*100:.2f}%'}", f"- 費用率：{'—' if er is None else f'{er:.2f}%'}",
@@ -1120,38 +1120,46 @@ if sym:
                 f'<div><span>52 週最高</span><b>{hi}</b></div><div><span>52 週最低</span><b>{lo}</b></div></div>', unsafe_allow_html=True)
 
     render_suitability(d, R, M, hist)
-    render_chart(hist, UP, DN)
-    render_risk(hist, UP, DN)
 
-    sc_n = {"good": 2, "ok": 1, "bad": 0}
-    lv = [m[2] for m in M if m[2]]
-    score = round(sum(sc_n[v] for v in lv) / (len(lv) * 2) * 100) if lv else 0
-    sc_c = COL["good"] if score >= 70 else COL["ok"] if score >= 45 else COL["bad"]
-    st.markdown(f'<div class="sc"><div class="ring" style="background:conic-gradient({sc_c} {score}%,#1b2c47 0)"><i>{score}</i></div>'
-                f'<div class="tx"><b style="color:#fff">基本面評分</b><br>良好 {lv.count("good")} 項｜普通 {lv.count("ok")} 項｜留意 {lv.count("bad")} 項</div></div>',
-                unsafe_allow_html=True)
+    t_chart, t_met, t_fin, t_trend, t_risk, t_learn, t_cmp, t_raw = st.tabs(
+        ["📈 走勢", "📊 指標", "🧬 體質", "📅 趨勢", "⚠️ 風險", "💡 學習", "⚖️ 比較", "🔎 數據"])
+    with t_chart:
+        render_chart(hist, UP, DN)
+    with t_met:
+        sc_n = {"good": 2, "ok": 1, "bad": 0}
+        lv = [m[2] for m in M if m[2]]
+        score = round(sum(sc_n[v] for v in lv) / (len(lv) * 2) * 100) if lv else 0
+        sc_c = COL["good"] if score >= 70 else COL["ok"] if score >= 45 else COL["bad"]
+        st.markdown(f'<div class="sc"><div class="ring" style="background:conic-gradient({sc_c} {score}%,#1b2c47 0)"><i>{score}</i></div>'
+                    f'<div class="tx"><b style="color:#fff">基本面評分</b><br>良好 {lv.count("good")} 項｜普通 {lv.count("ok")} 項｜留意 {lv.count("bad")} 項</div></div>',
+                    unsafe_allow_html=True)
 
-    st.markdown('<h3 class="s">▌11 項關鍵指標</h3>', unsafe_allow_html=True)
-    for i in range(0, len(M), 2):
-        cols = st.columns(2)
-        for col, (name, val, level, expl) in zip(cols, M[i:i + 2]):
-            col.markdown(f'<div class="card" style="--c:{COL[level]}"><div class="h"><span>{name}</span><span class="tag">{LBL[level]}</span></div>'
-                         f'<div class="v">{val}</div><div class="e">{expl}</div></div>', unsafe_allow_html=True)
-
-    render_scores(d)
-    render_trend(d)
-
-    st.markdown('<h3 class="s">▌學習重點</h3>', unsafe_allow_html=True)
-    for t in learn(R, adj):
-        body = re.sub(r"[*][*](.+?)[*][*]", r"<b>\1</b>", t)
-        st.markdown(f'<div class="lp">{body}</div>', unsafe_allow_html=True)
-
-    if sym2:
-        try:
-            render_compare(d, sym, load_any(sym2), sym2)
-        except Exception as ex2:
-            st.warning(f"比較對象載入失敗：{ex2}")
-
-    with st.expander("原始數據（出錯時請截圖回報）"):
+        st.markdown('<h3 class="s">▌11 項關鍵指標</h3>', unsafe_allow_html=True)
+        for i in range(0, len(M), 2):
+            cols = st.columns(2)
+            for col, (name, val, level, expl) in zip(cols, M[i:i + 2]):
+                col.markdown(f'<div class="card" style="--c:{COL[level]}"><div class="h"><span>{name}</span><span class="tag">{LBL[level]}</span></div>'
+                             f'<div class="v">{val}</div><div class="e">{expl}</div></div>', unsafe_allow_html=True)
+    with t_fin:
+        render_scores(d)
+    with t_trend:
+        render_trend(d)
+    with t_risk:
+        render_risk(hist, UP, DN)
+    with t_learn:
+        st.markdown('<h3 class="s">▌學習重點</h3>', unsafe_allow_html=True)
+        for t in learn(R, adj):
+            body = re.sub(r"[*][*](.+?)[*][*]", r"<b>\1</b>", t)
+            st.markdown(f'<div class="lp">{body}</div>', unsafe_allow_html=True)
+    with t_cmp:
+        sym2 = st.text_input("輸入第二檔個股代號", key="sym2", placeholder="例如 2454 或 NVDA").strip().upper()
+        if sym2:
+            try:
+                render_compare(d, sym, load_any(sym2), sym2)
+            except Exception as ex2:
+                st.warning(f"比較對象載入失敗：{ex2}")
+        else:
+            st.caption("輸入第二檔個股代號，就能並排比較指標、風險與走勢（目前僅支援個股，不含 ETF）。")
+    with t_raw:
         keys = ("rev", "prev", "gp", "ni", "eq", "ta", "tl", "ca", "cl", "cfo")
         st.json({k: (round(v / d["ud"], 3) if k in keys and v else v) for k, v in d.items() if k not in ("ud", "ul", "mk", "cur", "hist")})
